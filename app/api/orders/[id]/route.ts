@@ -179,7 +179,17 @@ export const DELETE = withErrors(async (_req: Request, { params }: { params: Pro
   const order = d.orders.find((o) => o.id === id);
   if (!order) return NextResponse.json({ error: "Order not found" }, { status: 404 });
 
-  if (order.legacyId || d.applications.some(a => a.orderId === id) || d.transfers.some(t => t.receivingOrderId === id) || d.creditNotes.some(c => c.orderId === id)) return NextResponse.json({ error: "Orders with imported or financial history cannot be deleted" }, { status: 409 });
+  if (
+    order.legacyId ||
+    d.applications.some(a => a.orderId === id && a.active) ||
+    d.transfers.some(t => t.receivingOrderId === id && !t.reversed) ||
+    d.creditNotes.some(c => c.orderId === id && !c.reversed)
+  ) {
+    return NextResponse.json(
+      { error: "Orders with active payments or credit notes cannot be deleted. Unlink payments or reverse credit notes first." },
+      { status: 409 }
+    );
+  }
   const paid = orderPaid(order.id, d.applications, d.transfers);
   if (paid > 0) {
     return NextResponse.json(
