@@ -145,27 +145,28 @@ export const GET = withErrors(async (req: Request) => {
       { header: "Currency", key: "currency", width: 10 },
       { header: "Credited", key: "credited", width: 14 },
       { header: "Debited", key: "debited", width: 14 },
-      { header: "Reversed", key: "reversed", width: 10 },
       { header: "Total Balance", key: "balance", width: 16 },
       { header: "Note", key: "note", width: 40 },
     ];
     const { events } = vendorAccount(filterContact!.id, d);
-    const chronological = [...events].reverse(); // vendorAccount returns newest-first for the UI
+    // Voided/edited entries never show on the Ledger page itself (it filters !e.reversed) --
+    // leaving them in this export contradicted that and surfaced corrected-away history as
+    // if it were live. Drop them here too, same as the Ledger page does.
+    const chronological = events.filter(e => !e.reversed).reverse(); // vendorAccount returns newest-first for the UI
     for (const e of chronological) {
       const row = txSheet.addRow({
         date: e.date, what: e.label, currency: e.currency,
-        credited: e.credited || 0, debited: e.debited || 0,
-        reversed: e.reversed ? "Yes" : "", note: e.note,
+        credited: e.credited || 0, debited: e.debited || 0, note: e.note,
       });
       const r = row.number;
       row.getCell("balance").value = {
-        formula: `SUMPRODUCT(($F$2:F${r}<>"Yes")*$D$2:D${r})-SUMPRODUCT(($F$2:F${r}<>"Yes")*$E$2:E${r})`,
+        formula: `SUM($D$2:D${r})-SUM($E$2:E${r})`,
         result: e.balance,
       };
     }
     headerFill(txSheet);
-    moneyFormat(txSheet, [4, 5, 7]);
-    zebraAndBorders(txSheet, 6);
+    moneyFormat(txSheet, [4, 5, 6]);
+    zebraAndBorders(txSheet);
   } else {
     // --- Transactions (every money movement, in plain English) ---
     const txSheet = wb.addWorksheet("Transactions");
@@ -177,7 +178,6 @@ export const GET = withErrors(async (req: Request) => {
       { header: "Amount", key: "amount", width: 14 },
       { header: "Currency", key: "currency", width: 10 },
       { header: "Note", key: "note", width: 40 },
-      { header: "Reversed", key: "reversed", width: 10 },
     ];
     const typeLabel: Record<string, string> = {
       CompanyToAgent: "Company funded Agent", AgentToCompany: "Agent returned to Company",
@@ -187,35 +187,36 @@ export const GET = withErrors(async (req: Request) => {
     const transferTypeLabel: Record<string, string> = {
       Transfer: "Transfer to Vendor", PaySupplier: "Pay Supplier", Refund: "Refund", Expense: "Expense",
     };
-    type TxRow = { date: string; type: string; from: string; to: string; amount: number; currency: string; note: string; reversed: string };
+    type TxRow = { date: string; type: string; from: string; to: string; amount: number; currency: string; note: string };
     const txRows: TxRow[] = [];
-    for (const m of movements) {
+    // Voided/edited entries never show on the Ledger page (it filters !e.reversed /
+    // !a.active) -- drop them here too instead of surfacing corrected-away history as live.
+    for (const m of movements.filter(m => !m.reversed)) {
       txRows.push({
         date: m.date, type: typeLabel[m.type] ?? m.type, from: m.payerId ? name(m.payerId) : "",
-        to: name(m.payeeId), amount: m.amount, currency: m.currency, note: m.note, reversed: m.reversed ? "Yes" : "",
+        to: name(m.payeeId), amount: m.amount, currency: m.currency, note: m.note,
       });
     }
-    for (const t of transfers) {
+    for (const t of transfers.filter(t => !t.reversed)) {
       txRows.push({
         date: t.date ?? t.createdAt.slice(0, 10), type: transferTypeLabel[t.purpose] ?? t.purpose,
         from: name(t.fromVendorId), to: name(t.toContactId), amount: t.amount, currency: t.currency,
-        note: t.note, reversed: t.reversed ? "Yes" : "",
+        note: t.note,
       });
     }
-    for (const a of applications) {
+    for (const a of applications.filter(a => a.active)) {
       const order = orderById.get(a.orderId);
       txRows.push({
         date: a.date ?? a.createdAt.slice(0, 10), type: "Applied to Order",
         from: "", to: order ? `${name(order.vendorId)} — ${order.invoiceRef || order.id}` : a.orderId,
         amount: a.amount, currency: order?.currency ?? "", note: a.reversedReason,
-        reversed: a.active ? "" : "Yes",
       });
     }
     txRows.sort((r1, r2) => r1.date.localeCompare(r2.date));
     txSheet.addRows(txRows);
     headerFill(txSheet);
     moneyFormat(txSheet, [5]);
-    zebraAndBorders(txSheet, 8);
+    zebraAndBorders(txSheet);
   }
 
   // --- Vendor Balances (skipped for a single vendor -- Total Balance is already in Transactions) ---
