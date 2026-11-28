@@ -109,29 +109,29 @@ export const GET = withErrors(async (req: Request) => {
     moneyFormat(ordersSheet, [5, 6, 7]);
     zebraAndBorders(ordersSheet);
 
-    // --- Order Items (skipped for a single vendor -- just Orders + Transactions there) ---
-    if (!isSingleVendor) {
-      const itemsSheet = wb.addWorksheet("Order Items");
-      itemsSheet.columns = [
-        { header: "Invoice Ref", key: "invoiceRef", width: 24 },
-        { header: "Vendor", key: "vendor", width: 28 },
-        { header: "Product", key: "description", width: 32 },
-        { header: "Qty", key: "qty", width: 8 },
-        { header: "Unit Price", key: "unitPrice", width: 12 },
-        { header: "Line Total", key: "lineTotal", width: 14 },
-      ];
-      for (const item of orderItems) {
-        const order = orderById.get(item.orderId);
-        if (!order || !orderIds.has(order.id)) continue;
-        itemsSheet.addRow({
-          invoiceRef: order.invoiceRef || order.id, vendor: name(order.vendorId),
-          description: item.description, qty: item.qty, unitPrice: item.unitPrice, lineTotal: item.lineTotal,
-        });
-      }
-      headerFill(itemsSheet);
-      moneyFormat(itemsSheet, [5, 6]);
-      zebraAndBorders(itemsSheet);
+    // --- Order Items -- the Orders sheet itself only shows order-level totals, so the
+    // actual products ordered (description/qty/price) need their own sheet either way,
+    // single vendor or not. ---
+    const itemsSheet = wb.addWorksheet("Order Items");
+    itemsSheet.columns = [
+      { header: "Invoice Ref", key: "invoiceRef", width: 24 },
+      { header: "Vendor", key: "vendor", width: 28 },
+      { header: "Product", key: "description", width: 32 },
+      { header: "Qty", key: "qty", width: 8 },
+      { header: "Unit Price", key: "unitPrice", width: 12 },
+      { header: "Line Total", key: "lineTotal", width: 14 },
+    ];
+    for (const item of orderItems) {
+      const order = orderById.get(item.orderId);
+      if (!order || !orderIds.has(order.id)) continue;
+      itemsSheet.addRow({
+        invoiceRef: order.invoiceRef || order.id, vendor: name(order.vendorId),
+        description: item.description, qty: item.qty, unitPrice: item.unitPrice, lineTotal: item.lineTotal,
+      });
     }
+    headerFill(itemsSheet);
+    moneyFormat(itemsSheet, [5, 6]);
+    zebraAndBorders(itemsSheet);
   }
 
   if (isSingleVendor) {
